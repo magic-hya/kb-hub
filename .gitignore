@@ -1,6 +1,12 @@
 .superpowers/
 node_modules/
 dist/
+__pycache__/
+.pytest_cache/
 .env
 .env.*
 !.env.example
+!frontend/.env.dev
+!frontend/.env.mock
+!frontend/.env.staging
+!frontend/.env.prod

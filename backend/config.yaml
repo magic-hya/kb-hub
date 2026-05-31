@@ -1,0 +1,29 @@
+app:
+  title: SI KB Hub Backend
+  version: 0.1.0
+  debug: false
+  root: ""
+  cors: "http://localhost:5173,http://127.0.0.1:5173"
+
+llm:
+  provider: tongyi
+  model: qwen-plus
+  temperature: 0.0
+
+retrieval:
+  collection_name: si-docs
+  embedding_model: dashscope/text-embedding-v3
+  search_type: mmr
+  top_k: 3
+  fetch_k: 20
+  score_threshold: 0.6
+
+qdrant:
+  host: localhost
+  port: 6333
+  grpc_port: 6334
+  # Qdrant < 1.15 rejects MMR queries over gRPC ("Query variant is missing").
+  prefer_grpc: false
+
+logging:
+  level: INFO

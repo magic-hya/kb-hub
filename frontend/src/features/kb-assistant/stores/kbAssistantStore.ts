@@ -5,7 +5,7 @@ import { createI18nText } from "../composables/useI18nText";
 import { LANGUAGES, DEFAULT_LANGUAGE, DEFAULT_ROLE, LANGUAGE_STORAGE_KEY, ROLES } from "../data/options";
 import { STARTERS, TOP_FAQ } from "../data/prompts";
 import { RECENT_UPDATES } from "../data/updates";
-import { mockKbAssistantApi } from "../services/mockKbAssistantApi";
+import { kbAssistantApi } from "../services/kbAssistantApi";
 import type { ChatMessage, LanguageId, LoginSession, RoleId } from "../types";
 
 function getStoredLanguage(): LanguageId {
@@ -68,7 +68,7 @@ export const useKbAssistantStore = defineStore("kb-assistant", () => {
   }
 
   async function signIn(username: string, password: string) {
-    session.value = await mockKbAssistantApi.login({ username, password });
+    session.value = await kbAssistantApi.login({ username, password });
     resetConversation();
   }
 
@@ -122,7 +122,7 @@ export const useKbAssistantStore = defineStore("kb-assistant", () => {
     isThinking.value = true;
 
     await new Promise((resolve) => window.setTimeout(resolve, THINKING_MS));
-    const reply = await mockKbAssistantApi.chat({
+    const reply = await kbAssistantApi.chat({
       language: language.value,
       role: role.value,
       message: text,

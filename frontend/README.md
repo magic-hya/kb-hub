@@ -113,13 +113,34 @@ src/features/kb-assistant/data/
 The feature talks to:
 
 ```text
-src/features/kb-assistant/services/mockKbAssistantApi.ts
+src/features/kb-assistant/services/kbAssistantApi.ts
 ```
 
-Future backend integration should use the typed clients under:
+The dev script follows the same mode-based env pattern as `si-crm-vue`: `pnpm run dev` runs Vite with `--mode dev` and reads `frontend/.env.dev`.
+
+For local real RAG chat, keep:
 
 ```text
-src/services/api/
+VITE_KB_ASSISTANT_API_MODE=real
+VITE_API_BASE_URL=http://localhost:8000
+```
+
+Then start:
+
+```bash
+pnpm run dev
+```
+
+For frontend-only mock debugging:
+
+```bash
+pnpm run dev:mock
+```
+
+The real chat path uses the typed client under:
+
+```text
+src/services/api/chatClient.ts
 ```
 
 Prepared endpoint boundaries:

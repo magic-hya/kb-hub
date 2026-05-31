@@ -81,7 +81,8 @@ export interface KnowledgeSearchResult {
 export interface SourceCitation {
   id: string;
   title: string;
-  snippet: string;
+  content?: string;
+  snippet?: string;
 }
 
 export interface AssistantReply {
