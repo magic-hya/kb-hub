@@ -1,172 +1,191 @@
-import { defineStore } from "pinia";
-import { computed, ref } from "vue";
-import { THINKING_MS, nextCharDelay, revealText } from "../composables/useChatStream";
-import { createI18nText } from "../composables/useI18nText";
-import { LANGUAGES, DEFAULT_LANGUAGE, DEFAULT_ROLE, LANGUAGE_STORAGE_KEY, ROLES } from "../data/options";
-import { STARTERS, TOP_FAQ } from "../data/prompts";
-import { RECENT_UPDATES } from "../data/updates";
-import { kbAssistantApi } from "../services/kbAssistantApi";
-import type { ChatMessage, LanguageId, LoginSession, RoleId } from "../types";
+import { create } from "zustand";
+import { getStoredLanguage, setAppLanguage } from "@/i18n";
+import { nextCharDelay, revealText } from "../composables/useChatStream";
+import { DEFAULT_ROLE } from "../data/options";
+import type { AssistantReply, ChatMessage, ChatRequest, LanguageId, LoginSession, RoleId } from "../types";
 
-function getStoredLanguage(): LanguageId {
-  if (typeof localStorage === "undefined") return DEFAULT_LANGUAGE;
-  const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-  return LANGUAGES.some((language) => language.id === stored) ? (stored as LanguageId) : DEFAULT_LANGUAGE;
+export interface PendingChatRequest extends ChatRequest {
+  conversationVersion: number;
 }
 
-function persistLanguage(language: LanguageId): void {
-  if (typeof localStorage === "undefined") return;
-  localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+interface KbAssistantState {
+  session: LoginSession | null;
+  language: LanguageId;
+  role: RoleId;
+  messages: ChatMessage[];
+  isThinking: boolean;
+  isStreaming: boolean;
+  conversationVersion: number;
+  signIn: (session: LoginSession) => void;
+  signOut: () => void;
+  setRole: (role: RoleId) => void;
+  setLanguage: (language: LanguageId) => Promise<void>;
+  resetConversation: () => void;
+  beginChat: (raw: string) => PendingChatRequest | null;
+  resolveChat: (request: PendingChatRequest, reply: AssistantReply) => void;
+  rejectChat: (request: PendingChatRequest, errorText: string) => void;
+}
+
+type Timer = ReturnType<typeof setTimeout>;
+let streamTimer: Timer | null = null;
+
+function clearStreamTimer(): void {
+  if (streamTimer != null) {
+    clearTimeout(streamTimer);
+    streamTimer = null;
+  }
 }
 
 function messageId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export const useKbAssistantStore = defineStore("kb-assistant", () => {
-  const language = ref<LanguageId>(getStoredLanguage());
-  const role = ref<RoleId>(DEFAULT_ROLE);
-  const session = ref<LoginSession | null>(null);
-  const messages = ref<ChatMessage[]>([]);
-  const isThinking = ref(false);
-  const isStreaming = ref(false);
-  const streamTimer = ref<number | null>(null);
-  const i18n = computed(() => createI18nText(language.value));
+function conversationReset(state: KbAssistantState) {
+  clearStreamTimer();
+  return {
+    messages: [],
+    isThinking: false,
+    isStreaming: false,
+    conversationVersion: state.conversationVersion + 1,
+  };
+}
 
-  const roleOptions = computed(() =>
-    ROLES.map((item) => ({
-      value: item.id,
-      label: i18n.value.t(item.labelKey),
-    })),
-  );
-  const languageOptions = computed(() => LANGUAGES.map((item) => ({ value: item.id, label: item.label })));
-  const starters = computed(() => STARTERS[language.value] ?? STARTERS.en);
-  const topFaq = computed(() => TOP_FAQ[language.value] ?? TOP_FAQ.en);
-  const updates = computed(() => RECENT_UPDATES[language.value] ?? RECENT_UPDATES.en);
-  const isLoggedIn = computed(() => session.value != null);
-  const isBusy = computed(() => isThinking.value || isStreaming.value);
-  const visibleMessages = computed(() =>
-    messages.value.map((message) =>
-      message.role === "assistant" && typeof message.streamReveal === "number"
-        ? { ...message, text: revealText(message.text, message.streamReveal) }
-        : message,
-    ),
-  );
+export const useKbAssistantStore = create<KbAssistantState>((set, get) => ({
+  session: null,
+  language: getStoredLanguage(),
+  role: DEFAULT_ROLE,
+  messages: [],
+  isThinking: false,
+  isStreaming: false,
+  conversationVersion: 0,
 
-  function clearStreamTimer() {
-    if (streamTimer.value != null) {
-      window.clearTimeout(streamTimer.value);
-      streamTimer.value = null;
-    }
-  }
+  signIn(session) {
+    set((state) => ({ session, ...conversationReset(state) }));
+  },
 
-  function resetConversation() {
+  signOut() {
+    set((state) => ({ session: null, ...conversationReset(state) }));
+  },
+
+  setRole(role) {
+    set((state) => ({ role, ...conversationReset(state) }));
+  },
+
+  async setLanguage(language) {
+    set((state) => ({ language, ...conversationReset(state) }));
+    await setAppLanguage(language);
+  },
+
+  resetConversation() {
+    set((state) => conversationReset(state));
+  },
+
+  beginChat(raw) {
+    const text = raw.trim();
+    const state = get();
+    if (!text || state.isThinking || state.isStreaming) return null;
+
     clearStreamTimer();
-    messages.value = [];
-    isThinking.value = false;
-    isStreaming.value = false;
+    const request = {
+      language: state.language,
+      role: state.role,
+      message: text,
+      conversationVersion: state.conversationVersion,
+    };
+    set({
+      messages: [...state.messages, { id: messageId("user"), role: "user", text }],
+      isThinking: true,
+    });
+    return request;
+  },
+
+  resolveChat(request, reply) {
+    const state = get();
+    if (request.conversationVersion !== state.conversationVersion) return;
+
+    const assistantId = messageId("assistant");
+    set({
+      messages: [
+        ...state.messages,
+        {
+          id: assistantId,
+          role: "assistant",
+          text: reply.text,
+          sources: reply.sources,
+          streamReveal: reply.text ? 0 : undefined,
+        },
+      ],
+      isThinking: false,
+      isStreaming: Boolean(reply.text),
+    });
+    if (reply.text) scheduleStreaming(assistantId);
+  },
+
+  rejectChat(request, errorText) {
+    const state = get();
+    if (request.conversationVersion !== state.conversationVersion) return;
+
+    set({
+      messages: [...state.messages, { id: messageId("assistant"), role: "assistant", text: errorText, sources: [] }],
+      isThinking: false,
+      isStreaming: false,
+    });
+  },
+}));
+
+function scheduleStreaming(messageIdToReveal: string): void {
+  clearStreamTimer();
+  const target = useKbAssistantStore.getState().messages.find((message) => message.id === messageIdToReveal);
+  if (!target || typeof target.streamReveal !== "number") return;
+  if (target.streamReveal >= target.text.length) {
+    useKbAssistantStore.setState({ isStreaming: false });
+    return;
   }
 
-  async function signIn(username: string, password: string) {
-    session.value = await kbAssistantApi.login({ username, password });
-    resetConversation();
-  }
+  streamTimer = setTimeout(() => {
+    const state = useKbAssistantStore.getState();
+    const current = state.messages.find((message) => message.id === messageIdToReveal);
+    if (!current || typeof current.streamReveal !== "number") return;
 
-  function signOut() {
-    session.value = null;
-    resetConversation();
-  }
-
-  function setRole(nextRole: RoleId) {
-    role.value = nextRole;
-    resetConversation();
-  }
-
-  function setLanguage(nextLanguage: LanguageId) {
-    language.value = nextLanguage;
-    persistLanguage(nextLanguage);
-    resetConversation();
-    document.documentElement.lang = nextLanguage === "zh" ? "zh-CN" : nextLanguage;
-  }
-
-  function scheduleStreaming(messageIdToReveal: string) {
-    clearStreamTimer();
-    const target = messages.value.find((message) => message.id === messageIdToReveal);
-    if (!target || typeof target.streamReveal !== "number") return;
-    if (target.streamReveal >= target.text.length) {
-      delete target.streamReveal;
-      isStreaming.value = false;
+    const nextReveal = current.streamReveal + 1;
+    const isComplete = nextReveal >= current.text.length;
+    useKbAssistantStore.setState({
+      messages: state.messages.map((message) =>
+        message.id === messageIdToReveal
+          ? { ...message, streamReveal: isComplete ? undefined : nextReveal }
+          : message,
+      ),
+      isStreaming: !isComplete,
+    });
+    if (isComplete) {
+      clearStreamTimer();
       return;
     }
+    scheduleStreaming(messageIdToReveal);
+  }, nextCharDelay(target.text, target.streamReveal));
+}
 
-    streamTimer.value = window.setTimeout(() => {
-      const current = messages.value.find((message) => message.id === messageIdToReveal);
-      if (!current || typeof current.streamReveal !== "number") return;
-      current.streamReveal += 1;
-      if (current.streamReveal >= current.text.length) {
-        delete current.streamReveal;
-        isStreaming.value = false;
-        clearStreamTimer();
-        return;
-      }
-      scheduleStreaming(messageIdToReveal);
-    }, nextCharDelay(target.text, target.streamReveal));
-  }
+export function visibleMessagesFor(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) =>
+    message.role === "assistant" && typeof message.streamReveal === "number"
+      ? { ...message, text: revealText(message.text, message.streamReveal) }
+      : message,
+  );
+}
 
-  async function sendMessage(raw: string) {
-    const text = raw.trim();
-    if (!text || isBusy.value) return;
+export function selectVisibleMessages(state: KbAssistantState): ChatMessage[] {
+  return visibleMessagesFor(state.messages);
+}
 
-    clearStreamTimer();
-    messages.value.push({ id: messageId("user"), role: "user", text });
-    isThinking.value = true;
-
-    await new Promise((resolve) => window.setTimeout(resolve, THINKING_MS));
-    const reply = await kbAssistantApi.chat({
-      language: language.value,
-      role: role.value,
-      message: text,
-    });
-
-    isThinking.value = false;
-    const assistantId = messageId("assistant");
-    messages.value.push({
-      id: assistantId,
-      role: "assistant",
-      text: reply.text,
-      sources: reply.sources,
-      streamReveal: reply.text ? 0 : undefined,
-    });
-
-    if (reply.text) {
-      isStreaming.value = true;
-      scheduleStreaming(assistantId);
-    }
-  }
-
-  document.documentElement.lang = language.value === "zh" ? "zh-CN" : language.value;
-
-  return {
-    language,
-    role,
-    session,
-    messages,
-    visibleMessages,
-    isThinking,
-    isStreaming,
-    isLoggedIn,
-    isBusy,
-    i18n,
-    roleOptions,
-    languageOptions,
-    starters,
-    topFaq,
-    updates,
-    signIn,
-    signOut,
-    setRole,
-    setLanguage,
-    sendMessage,
-    resetConversation,
-  };
-});
+export function resetKbAssistantStoreForTests(): void {
+  clearStreamTimer();
+  useKbAssistantStore.setState({
+    session: null,
+    language: getStoredLanguage(),
+    role: DEFAULT_ROLE,
+    messages: [],
+    isThinking: false,
+    isStreaming: false,
+    conversationVersion: 0,
+  });
+}

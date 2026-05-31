@@ -2,7 +2,7 @@ import { chat as realChat } from "@/services/api/chatClient";
 import type { AssistantReply, ChatRequest, KnowledgeSearchRequest, LoginRequest, LoginSession } from "../types";
 import { mockKbAssistantApi } from "./mockKbAssistantApi";
 
-function useRealChat(): boolean {
+function shouldUseRealChat(): boolean {
   return import.meta.env.VITE_KB_ASSISTANT_API_MODE === "real";
 }
 
@@ -16,7 +16,7 @@ export const kbAssistantApi = {
   },
 
   chat(request: ChatRequest): Promise<AssistantReply> {
-    if (useRealChat()) {
+    if (shouldUseRealChat()) {
       return realChat(request);
     }
     return mockKbAssistantApi.chat(request);

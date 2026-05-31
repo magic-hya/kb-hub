@@ -1,5 +1,7 @@
 # MRML KB Vue3 Tailwind Migration Design
 
+> Historical record only. Superseded by the React modernization migration on 2026-05-31. Do not use this document as the current frontend architecture reference.
+
 Date: 2026-05-24
 
 ## Goal

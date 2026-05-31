@@ -1,9 +1,13 @@
-import { createPinia } from "pinia";
-import { router } from "./router";
+import { QueryClient } from "@tanstack/react-query";
 
-export function createAppProviders() {
-  return {
-    pinia: createPinia(),
-    router,
-  };
-}
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+    mutations: {
+      retry: false,
+    },
+  },
+});

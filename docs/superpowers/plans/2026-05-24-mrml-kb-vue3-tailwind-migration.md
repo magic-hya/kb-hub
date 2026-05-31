@@ -1,5 +1,7 @@
 # MRML KB Vue3 Tailwind Migration Implementation Plan
 
+> Historical record only. Superseded by the React modernization migration on 2026-05-31. Do not use this document as the current frontend architecture reference.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Rebuild `frontend/docs/mrml_kb.html` as a Vue 3 + TypeScript + Tailwind CSS SPA under `frontend/`.

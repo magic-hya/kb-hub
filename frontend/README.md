@@ -1,8 +1,8 @@
 # MRML KB Frontend
 
-MRML KB Frontend is a Vue 3 + TypeScript + Tailwind CSS implementation of the original static demo page at `docs/mrml_kb.html`.
+MRML KB Frontend is a React 19 + TypeScript + Tailwind CSS implementation of the original static demo page at `docs/mrml_kb.html`.
 
-The app keeps the original demo's information architecture and visual language while moving the implementation into a maintainable frontend project: typed data, Pinia state, composables, feature-scoped components, tests, and future-ready API client boundaries.
+The app keeps the original demo's information architecture and visual language while moving the implementation into a maintainable frontend project: typed data, Zustand state, TanStack Query mutations, feature-scoped components, tests, and future-ready API client boundaries.
 
 ## What This App Does
 
@@ -17,12 +17,14 @@ The app keeps the original demo's information architecture and visual language w
 
 ## Tech Stack
 
-- Vue 3
+- React 19
 - TypeScript
 - Vite
-- Tailwind CSS
-- Pinia
-- Vue Router
+- Tailwind CSS 4
+- Zustand
+- TanStack Query
+- React Router
+- i18next
 - Vitest
 - pnpm
 
@@ -64,7 +66,8 @@ pnpm run dev -- --host 0.0.0.0
 pnpm run dev        # Start Vite dev server
 pnpm run build      # Type-check and build production assets
 pnpm run preview    # Preview the production build
-pnpm run typecheck  # Run vue-tsc
+pnpm run lint       # Run ESLint flat config
+pnpm run typecheck  # Run TypeScript project references
 pnpm run test -- --run
 ```
 
@@ -80,11 +83,13 @@ frontend/
     components/               # Shared shell and base UI controls
     features/kb-assistant/    # Main MRML KB feature
       components/             # Login, chat, source, FAQ, updates UI
-      composables/            # Search, i18n, and streaming helpers
+      composables/            # Search and streaming helpers
+      hooks/                  # TanStack Query mutations
+      lib/                    # Media parsing helpers
       data/                   # Mock articles, prompts, updates, translations
       pages/                  # Feature page composition
       services/               # Mock feature API adapter
-      stores/                 # Pinia state and actions
+      stores/                 # Zustand state and actions
       types.ts                # Feature contracts
     services/api/             # Future real backend API clients
     shared/utils/             # Shared text/date helpers
@@ -116,7 +121,16 @@ The feature talks to:
 src/features/kb-assistant/services/kbAssistantApi.ts
 ```
 
-The dev script follows the same mode-based env pattern as `si-crm-vue`: `pnpm run dev` runs Vite with `--mode dev` and reads `frontend/.env.dev`.
+The dev script follows Vite's mode-based env pattern with explicit short mode names: `pnpm run dev` reads `frontend/.env.dev`. Mock and staging use `.env.mock` and `.env.staging`.
+
+| Command | Vite mode | Environment file | API behavior |
+| --- | --- | --- | --- |
+| `pnpm run dev` | `dev` | `.env.dev` | Real API at `http://localhost:8000` |
+| `pnpm run dev:mock` | `mock` | `.env.mock` | Local frontend mock data |
+| `pnpm run dev:staging` | `staging` | `.env.staging` | Real API through the deployed same-origin proxy |
+| `pnpm run build` | `prod` | `.env.prod` | Real API through the deployed same-origin proxy |
+
+An empty `VITE_API_BASE_URL` intentionally uses relative `/api/*` URLs. Values prefixed with `VITE_` are included in the browser bundle, so they must never contain secrets.
 
 For local real RAG chat, keep:
 
@@ -155,21 +169,24 @@ Before handing off changes, run:
 
 ```bash
 pnpm run test -- --run
+pnpm run lint
 pnpm run typecheck
 pnpm run build
 ```
 
 Current test coverage focuses on the business logic that should remain stable during UI work:
 
-- multilingual text fallback
+- i18next multilingual text fallback
 - KB search scoring and role filtering
 - streaming delay behavior
+- stale response rejection after role or language changes
+- request failure recovery without RAG retries
 - mock chat responses and no-match behavior
 
 ## Development Notes
 
 - Use pnpm only. Do not add `package-lock.json` or `yarn.lock`.
 - Keep `docs/mrml_kb.html` as the source visual reference unless the team decides to remove it.
-- Keep business logic in composables/services/stores rather than Vue templates.
+- Keep business logic in helpers/services/stores rather than React components.
 - Keep mock data typed and separate from components.
 - Do not replace the typed API boundary with direct `fetch` calls inside UI components.

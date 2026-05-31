@@ -33,6 +33,8 @@ export type I18nKey =
   | "disclaimerText"
   | "noMatchText"
   | "noArticlesForRole"
+  | "chatErrorText"
+  | "loginErrorText"
   | "thinking"
   | "thinkingTitle"
   | "thinkingStep1"
